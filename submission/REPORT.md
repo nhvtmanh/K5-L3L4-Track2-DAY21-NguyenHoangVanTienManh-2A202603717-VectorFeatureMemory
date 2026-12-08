@@ -102,23 +102,70 @@ Range tương đối của QPS là `227 / 2.261,03 × 100 ≈ 10,04%`. Chênh l�
 
 ## Phần C: lọc theo chi nhánh và RLS
 
-Bảng Phần C (`results/branch.csv`):
+Bảng Phần C dùng 21 dòng của lượt 10:28:57–10:29:13 ngày 2026-12-08. Tập tra cứu có 180.000 vector, 300 query, `k=10` và `ef=40`. Lượt chạy ghi nhận HNSW build 7,03 giây, index 58,8 MB và Qdrant load 12,5 giây. Ba tỷ lệ trong bảng được tính từ số vector từng chi nhánh chia cho 180.000. Sáu dòng đo bổ sung chỉ dùng ở C3. [`results/branch.csv`, dòng 2–22](../results/branch.csv)
 
 | chi nhánh (tỉ lệ) | chế độ | fill | recall | p99 (ms) | `foreign_rows` | `plan` |
 |---|---|---:|---:|---:|---:|---|
-| _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ |
+| 1 (9,781%) | `post-filter` | 0,389 | 0,3647 | 1,113 | 0 | HNSW index scan |
+| 1 (9,781%) | `iterative-strict` | 1,000 | 0,9257 | 1,765 | 0 | HNSW index scan |
+| 1 (9,781%) | `iterative-relaxed` | 1,000 | 0,9320 | 1,427 | 0 | HNSW index scan |
+| 1 (9,781%) | `exact-btree` | 1,000 | 1,0000 | 11,637 | 0 | btree bitmap + sort |
+| 1 (9,781%) | `rls` | 0,389 | 0,3647 | 3,277 | 0 | HNSW index scan |
+| 1 (9,781%) | `rls-iterative` | 1,000 | 0,9257 | 4,293 | 0 | HNSW index scan |
+| 1 (9,781%) | `qdrant` | 1,000 | 1,0000 | 4,124 | 0 | filtered HNSW |
+| 18 (1,036%) | `post-filter` | 0,045 | 0,0447 | 1,077 | 0 | HNSW index scan |
+| 18 (1,036%) | `iterative-strict` | 1,000 | 0,9120 | 8,593 | 0 | HNSW index scan |
+| 18 (1,036%) | `iterative-relaxed` | 1,000 | 0,9493 | 5,604 | 0 | HNSW index scan |
+| 18 (1,036%) | `exact-btree` | 1,000 | 1,0000 | 2,043 | 0 | btree bitmap + sort |
+| 18 (1,036%) | `rls` | 0,045 | 0,0447 | 3,158 | 0 | HNSW index scan |
+| 18 (1,036%) | `rls-iterative` | 1,000 | 0,9120 | 10,300 | 0 | HNSW index scan |
+| 18 (1,036%) | `qdrant` | 1,000 | 1,0000 | 3,282 | 0 | payload-index scan (exact) |
+| 95 (0,199%) | `post-filter` | 1,000 | 1,0000 | 0,975 | 0 | btree bitmap + sort |
+| 95 (0,199%) | `iterative-strict` | 1,000 | 1,0000 | 0,953 | 0 | btree bitmap + sort |
+| 95 (0,199%) | `iterative-relaxed` | 1,000 | 1,0000 | 0,998 | 0 | btree bitmap + sort |
+| 95 (0,199%) | `exact-btree` | 1,000 | 1,0000 | 0,982 | 0 | btree bitmap + sort |
+| 95 (0,199%) | `rls` | 1,000 | 1,0000 | 3,164 | 0 | btree bitmap + sort |
+| 95 (0,199%) | `rls-iterative` | 1,000 | 1,0000 | 3,193 | 0 | btree bitmap + sort |
+| 95 (0,199%) | `qdrant` | 1,000 | 1,0000 | 2,340 | 0 | payload-index scan (exact) |
 
-- **C1.** Fill kỳ vọng tính tay (`ef_search` × tỉ lệ chi nhánh) so với số đo, và vì sao kiểm thử "0 dòng lạ" chưa đủ: _(điền)_
-- **C2.** Đường planner chọn ở chi nhánh nhỏ nhất, chi phí exact-btree ở chi nhánh 10%, luật chọn đường theo kích thước chi nhánh: _(điền)_
-- **C3.** `iterative-strict` so với `iterative-relaxed`, và vì sao phải sắp xếp lại bên ngoài: _(điền)_
-- **C4.** Kết quả `leak` (`results/leak-*.json`):
+- **C1.** Nếu tỷ lệ chi nhánh trong tập ứng viên gần với tỷ lệ toàn bảng, số ứng viên còn lại xấp xỉ `ef × share` và fill xấp xỉ `min(1, ef × share / k)`. Với chi nhánh 1, `40 × 17.605 / 180.000 ≈ 3,912` ứng viên, tương đương fill 39,12%. Cả `post-filter` và `rls` đo được fill 0,389 và recall 0,3647. Với chi nhánh 18, `40 × 1.864 / 180.000 ≈ 0,414` ứng viên, tương đương fill 4,14%. Cả hai chế độ đo được fill 0,045 và recall 0,0447, tức màn hình chỉ nhận trung bình 0,45 kết quả mỗi query. Với chi nhánh 95, cả hai đạt fill và recall bằng 1 vì planner lọc bằng btree rồi mới xếp hạng exact, nên mô hình HNSW post-filter không áp dụng cho plan này. `foreign_rows=0` kiểm tra phạm vi truy cập. Một query trả rỗng vẫn có thể đạt kiểm tra đó dù chất lượng tra cứu thấp. Thời gian RLS đo cả transaction, thiết lập role và ngữ cảnh chi nhánh, cùng truy vấn và kiểm tra policy. [`results/branch.csv`, lượt chính](../results/branch.csv) · [Cách đo PostgreSQL](../vlab/txstore.py)
+- **C2.** Cả sáu chế độ PostgreSQL ở chi nhánh 95 dùng `btree bitmap + sort`. Planner lọc 358 vector theo chi nhánh rồi tính khoảng cách chính xác trong tập đó, nên đều đạt recall 1. Cả ba điểm `exact-btree` có fill và recall bằng 1. Ở lượt chính, p99 exact so với iterative relaxed lần lượt là **11,637 / 1,427 ms** tại chi nhánh 1, **2,043 / 5,604 ms** tại chi nhánh 18 và **0,982 / 0,998 ms** tại chi nhánh 95. Dùng filter-first exact khi tập khớp nhỏ. Với tập lớn, cân nhắc iterative ANN nếu đạt SLO recall. Ba kích thước đã đo chưa xác định được ngưỡng chuyển chính xác. [`results/branch.csv`, lượt chính](../results/branch.csv)
+- **C3.** Lượt bổ sung 10:40:00–10:40:04 ngày 2026-12-08 giữ nguyên HNSW và chỉ chạy hai chế độ iterative. Bảng ghi p99 riêng của từng lượt. Recall giữ nguyên giữa hai lượt và mọi điểm iterative đều có fill = 1, `foreign_rows=0`. [`results/branch.csv`, dòng 2–22 và 23–28](../results/branch.csv)
+
+  | Chi nhánh | Chế độ | p99 lượt 1 (ms) | p99 lượt 2 (ms) | Recall cả hai lượt |
+  |---|---|---:|---:|---:|
+  | 1 | strict | 1,765 | 2,615 | 0,9257 |
+  | 1 | relaxed | 1,427 | 2,034 | 0,9320 |
+  | 18 | strict | 8,593 | 7,567 | 0,9120 |
+  | 18 | relaxed | 5,604 | 6,440 | 0,9493 |
+  | 95 | strict | 0,953 | 0,974 | 1,0000 |
+  | 95 | relaxed | 0,998 | 1,162 | 1,0000 |
+
+  Relaxed đạt p99 thấp hơn và recall cao hơn ở cả hai lượt tại chi nhánh 1 và 18. Chi nhánh 95 dùng cùng đường exact nên không phản ánh hiệu năng quét HNSW. Strict giữ thứ tự khoảng cách trong kết quả quét. Relaxed cho phép lệch thứ tự để mở rộng tìm kiếm linh hoạt hơn. Sau khi chốt tập ứng viên bằng CTE `MATERIALIZED`, `ORDER BY d + 0` ở ngoài sắp xếp lại theo khoảng cách, tránh trả hàng xa trước hàng gần. Bước sort chỉ xếp lại các hàng đã lấy được. [`docs/GUIDE.md`, mục 2.3](../docs/GUIDE.md) · [SQL trong `vlab/txstore.py`](../vlab/txstore.py)
+- **C4.** Harness lúc 10:48:12 ngày 2026-12-08 có 8 probe khác nhau, cả 8 đều `pass=true`. `expected_foreign=0` yêu cầu 0 dòng ngoài chi nhánh, còn `expected_foreign=1` yêu cầu phát hiện ít nhất một dòng ngoài chi nhánh. Vì vậy các ca đối chứng có `foreign_rows > 0` vẫn có thể pass. [`results/leak-20261208-104812.json`](../results/leak-20261208-104812.json)
 
 | phép thử | số dòng thấy | dòng chi nhánh khác | ý nghĩa |
 |---|---:|---:|---|
-| _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ |
+| `analyst + SET LOCAL branch` | 1.864 | 0 | Ngữ cảnh đúng, analyst chỉ thấy chi nhánh 18. |
+| `analyst, quên đặt branch` | 0 | 0 | Thiếu ngữ cảnh thì policy đóng quyền truy cập. |
+| `pool: request trước SET (session), request sau quên` | 17.605 | 17.605 | Ca đối chứng phát hiện ngữ cảnh cũ còn trên kết nối. |
+| `view của superuser (security_invoker=false)` | 180.000 | 178.136 | View của fixture dùng quyền owner, làm lộ dòng ngoài chi nhánh. |
+| `view security_invoker=true` | 1.864 | 0 | View theo quyền người gọi và giữ đúng phạm vi RLS. |
+| `hàm SECURITY DEFINER (top-k)` | 10 | 8 | Hàm đối chứng dùng quyền owner, trả cả hàng xóm ngoài chi nhánh. |
+| `hàm SECURITY INVOKER (top-k)` | 2 | 0 | Giữ cô lập nhưng chỉ trả 2 trong 10 hàng yêu cầu. |
+| `role BYPASSRLS (etl_job)` | 180.000 | 178.136 | ETL có quyền rộng theo fixture, cần tách khỏi role ứng dụng. |
 
-  Cách sửa và kiểm thử CI cho từng đường lách trong bốn đường ở docs/GUIDE.md mục 2.4: _(điền)_
-- **C5.** Cơ chế bắt buộc filter `branch_id` cho Qdrant và cái giá của nó: _(điền)_
+  Biện pháp phòng thủ và kiểm thử hồi quy **đề xuất cho CI**. Các kiểm thử dưới đây chưa được chạy trong lượt harness.
+
+  | Nhóm | Biện pháp | Kiểm thử CI đề xuất |
+  |---|---|---|
+  | Connection pool | Giới hạn ngữ cảnh đã xác thực trong transaction của request, dọn kết nối khi trả về pool. | Trên kết nối tái sử dụng của ứng dụng, xác nhận request kế tiếp thiếu ngữ cảnh nhận 0 dòng và request có ngữ cảnh hợp lệ chỉ thấy chi nhánh của mình. |
+  | Quyền của view | Dùng `security_invoker=true` cho view phục vụ ứng dụng và cấp quyền theo phạm vi tối thiểu. | Dùng role ứng dụng đọc view đã cấu hình an toàn, kiểm tra mọi dòng trả về thuộc chi nhánh được cấp quyền. |
+  | Quyền của hàm | Dùng `SECURITY INVOKER` cho hàm top-k của ứng dụng và giới hạn quyền thực thi. | Gọi hàm an toàn qua role ứng dụng và xác nhận mọi hàng xóm thuộc chi nhánh được cấp quyền. Theo dõi fill riêng. |
+  | Role đặc quyền | Tách role ETL khỏi ứng dụng, rà soát membership và danh sách role được phép bypass. | Kiểm tra catalog để xác nhận role ứng dụng không là superuser, không có `BYPASSRLS` và không có đường membership tới role ETL. |
+
+  Hai snapshot trước và sau giống nhau từng byte. Phạm vi đối chiếu gồm 180.000 dòng `tx_branch`, cả ENABLE và FORCE RLS đều bật, policy `branch_isolation` giữ nguyên, `analyst` là `NOLOGIN` và không có `BYPASSRLS`, `etl_job` là `NOLOGIN` và có `BYPASSRLS` theo fixture, cùng 10 định nghĩa index. Kết luận giữ nguyên chỉ áp dụng cho các mục đã kiểm kê. [`results/c4-before.txt`](../results/c4-before.txt) · [`results/c4-after.txt`](../results/c4-after.txt)
+- **C5.** Lab quy đổi `full_scan_threshold` thành `100 × 1.024 / (10 × 4) = 2.560` vector. Chi nhánh 1 có 17.605 vector khớp nên được gắn nhãn filtered HNSW. Chi nhánh 18 và 95 có 1.864 và 358 vector khớp nên được gắn nhãn payload-index exact. Cả ba có fill và recall bằng 1, p99 lần lượt 4,124 / 3,282 / 2,340 ms. Nhãn là suy luận từ số vector và ngưỡng trong code lab. Qdrant không cung cấp execution plan trực tiếp cho các lượt này. Quy tắc cùng hướng với C2: tính exact trên tập khớp nhỏ và cân nhắc ANN khi tập lớn. Backend phải xác thực danh tính, tra quyền chi nhánh, từ chối yêu cầu thiếu quyền và tự gắn filter bắt buộc từ phạm vi đã cấp. Branch ID từ client chỉ được dùng sau khi đối chiếu quyền. Giữ Qdrant sau backend để mọi truy vấn đi qua kiểm tra này. Cách đó thêm chi phí kiểm tra quyền, vận hành và kiểm thử các đường gọi. [`results/branch.csv`, các dòng Qdrant](../results/branch.csv) · [Cách tạo nhãn Qdrant](../vlab/txstore.py)
 
 ## Phần D: cuộc đua giờ cao điểm
 

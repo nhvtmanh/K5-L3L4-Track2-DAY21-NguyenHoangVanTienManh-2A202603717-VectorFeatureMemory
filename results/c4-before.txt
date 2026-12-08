@@ -1,0 +1,43 @@
+BEGIN
+ count  
+--------
+ 180000
+(1 row)
+
+ relrowsecurity | relforcerowsecurity 
+----------------+---------------------
+ t              | t
+(1 row)
+
+    policyname    |  cmd   |  roles   |                                          qual                                           
+------------------+--------+----------+-----------------------------------------------------------------------------------------
+ branch_isolation | SELECT | {public} | (branch_id = (NULLIF(current_setting('app.branch_id'::text, true), ''::text))::integer)
+(1 row)
+
+ rolname | rolcanlogin | rolbypassrls 
+---------+-------------+--------------
+ analyst | f           | f
+ etl_job | f           | t
+(2 rows)
+
+ tablename |     indexname      |                                                     indexdef                                                      
+-----------+--------------------+-------------------------------------------------------------------------------------------------------------------
+ items     | items_ann          | CREATE INDEX items_ann ON public.items USING vchordrq (emb vector_cosine_ops) WITH (options='                    +
+           |                    | residual_quantization = false                                                                                    +
+           |                    | [build.internal]                                                                                                 +
+           |                    | lists = [300]                                                                                                    +
+           |                    | spherical_centroids = true                                                                                       +
+           |                    | build_threads = 4                                                                                                +
+           |                    | ')
+ items     | items_pkey         | CREATE UNIQUE INDEX items_pkey ON public.items USING btree (id)
+ tx_branch | tx_branch_ann      | CREATE INDEX tx_branch_ann ON public.tx_branch USING hnsw (emb vector_l2_ops) WITH (m='16', ef_construction='64')
+ tx_branch | tx_branch_branch   | CREATE INDEX tx_branch_branch ON public.tx_branch USING btree (branch_id)
+ tx_branch | tx_branch_customer | CREATE INDEX tx_branch_customer ON public.tx_branch USING btree (customer_id)
+ tx_branch | tx_branch_pkey     | CREATE UNIQUE INDEX tx_branch_pkey ON public.tx_branch USING btree (id)
+ tx_paysim | tx_paysim_ann      | CREATE INDEX tx_paysim_ann ON public.tx_paysim USING ivfflat (emb) WITH (lists='265')
+ tx_paysim | tx_paysim_branch   | CREATE INDEX tx_paysim_branch ON public.tx_paysim USING btree (branch_id)
+ tx_paysim | tx_paysim_customer | CREATE INDEX tx_paysim_customer ON public.tx_paysim USING btree (customer_id)
+ tx_paysim | tx_paysim_pkey     | CREATE UNIQUE INDEX tx_paysim_pkey ON public.tx_paysim USING btree (id)
+(10 rows)
+
+COMMIT
