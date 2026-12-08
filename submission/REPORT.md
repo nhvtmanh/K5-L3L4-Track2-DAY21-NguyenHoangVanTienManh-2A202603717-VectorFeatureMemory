@@ -53,26 +53,52 @@ Ngưỡng dự kiến chạm ngân sách là `70.119 × 25 / 14,284 ≈ 122.723`
 
 ## Phần B: index và đánh đổi
 
-**B1.** Bảng cấu hình (ít nhất 3, tính cả `pg-hnsw`, có ít nhất 1 Postgres không phải HNSW float32 và 1 Qdrant có nén). Kèm `results/pareto.png`.
+**B1.** Cohere, 8 client. Bảng chọn tham số search nhỏ nhất đã đo đạt recall ≥ 0,90 cho từng engine. CSV có 18 điểm sweep và 3 lượt B2, tất cả `errors=0`. Tham số build trong bảng là mặc định của lab. [`results/sweep.csv` ngày 2026-12-08, 09:42:58–09:59:55](../results/sweep.csv) · [`results/pareto.png`](../results/pareto.png) · [`vlab/engines.py`](../vlab/engines.py)
 
 | engine | `--opt` | build (s) | dung lượng (MB) | RAM (MB) | `--set` rẻ nhất đạt recall ≥ 0,90 | recall | QPS |
 |---|---|---:|---:|---:|---|---:|---:|
-| _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ |
+| `pg-hnsw` | `m=16,ef_construction=64` | 66,2 | 371,1 | 866,0 | `ef_search=20` | 0,9068 | 3.525,2 |
+| `pg-vchordrq` | `lists=300,build_threads=4` | 10,9 | 394,3 | 876,9 | `probes=10` | 0,9070 | 2.389,4 |
+| `qd-int8` | `m=16,ef_construct=64,quantile=0.99` | 7,0 | 1.147,0 | 600,2 | `ef=32` | 0,9061 | 3.064,5 |
 
-VectorChord so với HNSW (thời gian build và cái giá phải trả): _(điền)_. `halfvec` giảm dung lượng bao nhiêu, và vì sao QPS có thể tăng: _(điền)_
+Tại các điểm trong bảng, recall sát nhau. VectorChord build nhanh gấp `66,2 / 10,9 ≈ 6,07` lần HNSW, đổi lại QPS thấp hơn, p99 cao hơn (7,94 so với 5,58 ms) và dùng thêm 23,2 MB index cùng 10,9 MB RAM container. Qdrant có p99 5,73 ms và RAM thấp nhất trong ba cấu hình. Cột dung lượng ghi **index size** cho PostgreSQL và **collection disk size** cho Qdrant. Mốc build 7,0 giây của Qdrant là thời gian chờ optimizer sau upload. [`results/sweep.csv` lúc 09:43:10, 09:54:46 và 09:59:16](../results/sweep.csv) · [`results/state.json`](../results/state.json)
 
-**B2.** Ba lần chạy lại cùng một điểm (cấu hình: _(điền)_): QPS _(điền)_, recall _(điền)_. Khác biệt tối thiểu đáng tin giữa hai cấu hình: _(điền)_
+`qd-int8` ở `ef=64` đáng cân nhắc khi cần recall cao hơn. Recall đạt 0,9517, QPS 3.080,4 và p99 5,48 ms. QPS quan sát cao hơn `ef=32` khoảng `(3.080,4 / 3.064,5 − 1) × 100 ≈ 0,52%`. Hai điểm đo đơn lẻ chưa đủ quy mức tăng này cho `ef`. Lựa chọn phụ thuộc vào ngưỡng recall, chi phí build và tài nguyên của workload. [`results/sweep.csv` lúc 09:59:16 và 09:59:29](../results/sweep.csv) · [Biểu đồ recall–QPS](../results/pareto.png)
 
-**B3.** Bảng PaySim (`results/fraud.csv`):
+**B2.** Ba lượt độc lập `pg-hnsw`, `ef_search=40`, 8 client, 8 giây, cùng một index. QPS lần lượt là 2.380,8 / 2.248,5 / 2.153,8. p99 lần lượt là 8,78 / 7,92 / 9,26 ms. Recall là 0,9546 và `errors=0` ở cả ba lượt. [`results/sweep.csv` lúc 09:44:47, 09:45:02 và 09:45:16](../results/sweep.csv)
+
+| Metric | Min | Max | Mean | Range (max − min) |
+|---|---:|---:|---:|---:|
+| QPS | 2.153,8 | 2.380,8 | 2.261,03 | 227,0 |
+| Recall@10 | 0,9546 | 0,9546 | 0,9546 | 0,0000 |
+| p99 (ms) | 7,92 | 9,26 | 8,65 | 1,34 |
+
+Range tương đối của QPS là `227 / 2.261,03 × 100 ≈ 10,04%`. Chênh lệch QPS cùng cỡ 227 QPS ở điểm này cần thêm lượt đo của cả hai cấu hình trước khi xếp hạng. Range mô tả ba quan sát tại một cấu hình. Mẫu này chưa đủ để thiết lập ngưỡng khác biệt có ý nghĩa thống kê cho cấu hình khác.
+
+**B3.** Bảng PaySim gồm baseline và các điểm dùng trong phân tích bên dưới. Exact dùng 70.119 dòng, 9.526 query và `k=10`. Baseline có precision hiệu chỉnh 0,3459 và p50 10,067 ms. CSV chứa 19 lượt đo tham số, gồm một exact và 18 ANN. `uses_index=True` ở mọi dòng ANN. [`results/fraud.csv` ngày 2026-12-08, 09:23:45–10:10:27](../results/fraud.csv) · [Thông số tập đầu vào ở A2](#phần-a-ngân-sách-slo)
 
 | index | tham số | recall@k | fill | catch@1% | AUC | p99 (ms) |
 |---|---|---:|---:|---:|---:|---:|
-| _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ |
+| Exact | `index=none` | 1,0000 | 1,0000 | 0,8915 | 0,9796 | 14,284 |
+| HNSW | `m=16,ef_construction=64,ef_search=5`, build 1 | 0,4891 | 0,5007 | 0,8774 | 0,9644 | 0,778 |
+| HNSW | `m=16,ef_construction=64,ef_search=5`, build 2 | 0,4801 | 0,5003 | 0,8564 | 0,9638 | 0,775 |
+| HNSW | `m=4,ef_construction=16,ef_search=5`, build 1 | 0,4552 | 0,5004 | 0,8599 | 0,9573 | 0,748 |
+| HNSW | `m=4,ef_construction=16,ef_search=5`, build 2 | 0,4538 | 0,5006 | 0,8851 | 0,9655 | 0,741 |
+| HNSW | `m=16,ef_construction=64,ef_search=40`, build 1 | 0,9768 | 1,0000 | 0,8809 | 0,9768 | 0,879 |
+| HNSW | `m=16,ef_construction=64,ef_search=40`, build 2 | 0,9697 | 1,0000 | 0,8871 | 0,9784 | 0,982 |
+| HNSW | `m=4,ef_construction=16,ef_search=40`, build 1 | 0,8838 | 1,0000 | 0,8856 | 0,9787 | 0,828 |
+| HNSW | `m=4,ef_construction=16,ef_search=40`, build 2 | 0,8921 | 1,0000 | 0,8911 | 0,9789 | 0,862 |
+| IVFFlat | `lists=265,probes=2` | 0,9779 | 1,0000 | 0,8917 | 0,9796 | 1,039 |
+| IVFFlat | `lists=265,probes=4` | 0,9983 | 1,0000 | 0,8913 | 0,9796 | 1,341 |
+| IVFFlat | `lists=265,probes=8` | 0,9998 | 1,0000 | 0,8915 | 0,9796 | 1,985 |
+| IVFFlat | `lists=265,probes=32` | 1,0000 | 1,0000 | 0,8915 | 0,9796 | 4,454 |
 
-- **B3a.** Cấu hình có `fill` < 1, vì sao, có exception không, metric production nào phát hiện: _(điền)_
-- **B3b.** Mức giảm recall so với mức giảm catch@1% ở (i) `ef_search` nhỏ nhất và (ii) m=4, và cơ chế: _(điền)_
-- **B3c.** Exact so với ANN, và lập luận ở quy mô 100 triệu giao dịch: _(điền)_
-- **B3d.** Độ trôi theo tuần và liên hệ với luật độ tươi: _(điền)_
+- **B3a.** Với `ef_search=5` và `k=10`, danh sách ứng viên hẹp nên truy vấn trả trung bình khoảng 5 dòng. Fill nằm trong 0,5003–0,5007 ở cả hai cấu hình và hai lần build. SQL trả ít hơn `LIMIT 10` vẫn thành công. Fill đo số hàng trả về chia cho `k`. Recall của PaySim chỉ đếm hàng có khoảng cách nằm trong ngưỡng của hàng xóm exact thứ `k`, có xét đồng hạng. Để phát hiện trong production, đo tỷ lệ query có số hàng trả về dưới `k`. Fill trung bình chỉ cho biết mức thiếu trung bình. [`results/fraud.csv`, HNSW `ef_search=5`](../results/fraud.csv) · [Cách tính recall](../vlab/bank.py)
+- **B3b.** Với `m=16,ef_search=5` ở build 1, so với exact, recall giảm 51,09 điểm phần trăm (pp), còn catch giảm 1,41 pp. Tại `ef_search=40`, recall trung bình là 97,325% (`m=16`) và 88,795% (`m=4`), giảm lần lượt 2,675 và 11,205 pp so với exact. Chênh lệch 8,53 pp giữa hai cấu hình lớn hơn range giữa hai lần build của từng cấu hình (0,71 và 0,83 pp). Catch trung bình là 88,400% và 88,835%, giảm 0,750 và 0,315 pp so với exact. Chênh lệch catch 0,435 pp nhỏ hơn hai range 0,62 và 0,55 pp. Ở `ef_search=5`, catch của `m=16` cao hơn ở build 1 (87,74% so với 85,99%) và thấp hơn ở build 2 (85,64% so với 88,51%). Dữ liệu chưa đủ để xếp `m=4` cao hơn về bắt fraud. Vì `m` và `ef_construction` cùng thay đổi, đây là so sánh hai cấu hình build. [`results/fraud.csv`, các dòng HNSW từ 10:04:50 đến 10:08:26](../results/fraud.csv)
+
+  Fraud score là tỷ trọng nhãn fraud có trọng số `1 / (distance + 0,001)` trên hàng xóm trả về. Hàng xóm thiếu có trọng số 0. Catch@1% dùng ngưỡng ở phân vị 99 của điểm giao dịch hợp lệ. Do đó thay đổi tập hàng xóm có thể làm recall giảm mạnh trong khi điểm và tỷ lệ vượt ngưỡng thay đổi ít. CSV chỉ ghi số tổng hợp nên chưa xác định được hàng xóm nào gây ra chênh lệch. Nên theo dõi cả recall để phát hiện suy giảm tìm kiếm và catch@FPR để kiểm soát chất lượng bắt fraud ở ngân sách cảnh báo. [Cách tính fraud score và catch](../vlab/bank.py)
+- **B3c.** Exact đạt ngân sách 25 ms với p99 14,284 ms và fill = 1. IVFFlat (`lists=265`) build 0,48 giây, index 5,0 MB và fill = 1 ở cả năm điểm. `probes=4` cho recall 0,9983, catch 0,8913 và p99 1,341 ms. `probes=8` cho recall 0,9998, catch 0,8915 và p99 1,985 ms. Hai điểm này cân bằng chất lượng và latency trên lượt PaySim đã đo. Tăng tới `probes=32` đạt recall 1,0000 với p99 4,454 ms. Nếu giữ nguyên số chiều, `k`, phần cứng, tải và giả định p99 exact tăng tuyến tính theo số dòng, tại 100 triệu vector ta có `14,284 × 100.000.000 / 70.119 ≈ 20.371 ms ≈ 20,37 s`. Đây là ước lượng từ baseline exact. Kết luận cho ANN ở quy mô đó cần số đo riêng. [`results/fraud.csv`, exact và IVFFlat](../results/fraud.csv)
+- **B3d.** Tỷ lệ fraud thay đổi theo tuần. Nếu đặc trưng hoặc nhãn của giao dịch mới dịch chuyển theo thời gian, hàng xóm lịch sử có thể kém đại diện, làm catch tại cùng ngân sách FPR suy giảm. Giới hạn `insert_lag_p99_s ≤ 2 s` ở Phần D giúp giao dịch mới sớm xuất hiện trong kết quả tra cứu. Catch vẫn cần được theo dõi theo thời gian để phát hiện drift. Benchmark hiện tại chỉ có một temporal split, nên chưa có số catch theo tuần. [`docs/GUIDE.md`, mục 3](../docs/GUIDE.md#3-dữ-liệu-ba-tầng-ba-câu-hỏi) · [`docs/LAB.md`, B3d và bảng SLO Phần D](../docs/LAB.md)
 
 ## Phần C: lọc theo chi nhánh và RLS
 
