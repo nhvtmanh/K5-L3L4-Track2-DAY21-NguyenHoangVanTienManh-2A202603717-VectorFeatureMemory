@@ -169,16 +169,31 @@ Bảng Phần C dùng 21 dòng của lượt 10:28:57–10:29:13 ngày 2026-12-0
 
 ## Phần D: cuộc đua giờ cao điểm
 
-Dòng leaderboard tốt nhất (`results/leaderboard.csv`) và `results/race-*.json` tương ứng: _(điền)_
+Dùng **Official Race #1**, dòng 2 lúc **11:28:30 ngày 2026-12-08**, team `2A202603717`, engine `qd-int8`, build mặc định (`opt=""`), `ef=64`. Lượt chạy có 16 client closed loop trong 60 giây, với 50 insert/giây và xoá 4 khách/giây. Hoàn thành 163.990 query ở **2.733,2 QPS**. Mean/p50/p95 lần lượt là 5,85 / 5,44 / 9,40 ms, Little’s L = 15,99. Leaderboard cục bộ ghi `slo_met=True`, `failed` trống và **score = 2.733,2**. Đã dùng 1/3 lượt. Thứ hạng cuối do giảng viên chạy lại cấu hình. [`results/leaderboard.csv`, dòng 2](../results/leaderboard.csv) · [Race JSON](../results/race-2A202603717-qd-int8-20261208-112830.json) · [`results/race-attempts.csv`, dòng 2](../results/race-attempts.csv)
 
-`insert_lag_p99_s`: _(điền)_ · `erasure_lag_p99_s`: _(điền)_ · `write_ratio`: _(điền)_
+| SLO | Ngưỡng | Official Race #1 | Kết quả |
+|---|---:|---:|---|
+| Recall@10 trên tập sống | ≥ 0,90 | 0,9504 | PASS |
+| Query p99 | ≤ 25 ms | 12,134066 ms | PASS |
+| Insert lag p99 | ≤ 2 s | 0,100119190 s | PASS |
+| Ghost hits | = 0 | 0 | PASS |
+| Query errors | = 0 | 0 | PASS |
+| Write ratio | ≥ 0,95 | 0,9958333333 | PASS |
+
+`insert_lag_p99_s` = **0,100119190 s** · `erasure_lag_p99_s` = **0,083220366 s** · `write_ratio` = **0,9958333333**. Insert đạt 2.995/3.000 = 99,8333%, xoá đạt 239/240 khách = 99,5833%, tương ứng 656 vector. Write ratio lấy giá trị nhỏ hơn của hai tỷ lệ. CSV làm tròn thành 0,996. Sáu check trên dùng số gốc trong JSON. [Race JSON](../results/race-2A202603717-qd-int8-20261208-112830.json) · [`results/leaderboard.csv`](../results/leaderboard.csv)
 
 Năm câu giải thích, mỗi câu dẫn số đo Phần A–C:
-1. _(điền)_
-2. _(điền)_
-3. _(điền)_
-4. _(điền)_
-5. _(điền)_
+1. A3 cho thấy PostgreSQL HNSW đã qua đầu gối ở 16 client, với QPS giảm từ 2.243,7 tại 8 client xuống 2.205,0 và p99 tăng từ 8,10 lên 17,36 ms, rồi vượt ngân sách 25 ms tại 32 client (38,97 ms), nên em dùng churn để kiểm tra trực tiếp p99 của Qdrant ở tải đua. [`results/ramp.csv`, dòng 5–7](../results/ramp.csv)
+2. Ở B1, `qd-int8 ef=64` đạt recall 0,9517 so với 0,9061 của `ef=32`, tạo thêm khoảng cách tới ngưỡng 0,90 trong lượt đọc thuần ở 8 client. [`results/sweep.csv`, 09:59:16 và 09:59:29](../results/sweep.csv)
+3. B1 ghi nhận 3.080,4 QPS tại `ef=64`, cao hơn 2.697,5 và 2.223,8 QPS ở `ef=128` và `ef=256`, nên em chọn thử `ef=64` để giữ cân bằng recall và thông lượng. [`results/sweep.csv`, 09:59:29–09:59:55](../results/sweep.csv)
+4. Ba lượt HNSW ở B2 có recall 0,9546 và range QPS tương đối 10,04%, nên em xem mức chênh 0,52% giữa hai điểm Qdrant `ef=32` và `ef=64` là quan sát đơn lẻ, chưa đủ để quy thay đổi QPS cho núm `ef`. [`results/sweep.csv`, 09:44:47–09:45:16 và 09:59:16–09:59:29](../results/sweep.csv)
+5. Phần C đo Qdrant có fill và recall bằng 1 tại cả ba chi nhánh, p99 lần lượt 4,124 / 3,282 / 2,340 ms, cùng 27 dòng `foreign_rows=0` và 8 ca isolation khớp kỳ vọng, nên em dùng bằng chứng Phần C để đánh giá cô lập chi nhánh và dùng ghost hits của race để kiểm tra hiệu lực xoá. [`results/branch.csv`](../results/branch.csv) · [Isolation JSON](../results/leak-20261208-104812.json)
+
+**Tập dượt và quyết định dừng.** Churn dùng cùng cấu hình và tải, đạt 6/6 theo cùng ngưỡng. Từ churn sang race, QPS giảm 7,39% (2.951,2 → 2.733,2), p99 tăng 13,20% (10,719456 → 12,134066 ms), recall giảm 0,27 điểm phần trăm và write ratio giữ nguyên. Em dừng sau lượt 1 vì race đạt đủ SLO với khoảng dư 5,04 điểm phần trăm recall, 12,866 ms p99, 1,900 s insert lag và 4,583 điểm phần trăm write ratio. Hai lượt 60 giây mô tả workload này, chưa đủ để xác lập nguyên nhân chênh lệch hay khả năng giữ SLO dài hạn. [Churn JSON](../results/churn-qd-int8-20261208-112039.json) · [Race JSON](../results/race-2A202603717-qd-int8-20261208-112830.json)
+
+**Timeline và tài nguyên.** Cả hai lượt đều có QPS thấp hơn và latency cao hơn ở cuối cửa sổ đo. Trong race, từ cửa sổ 5–10 s đến 55–60 s, QPS giảm 24,81% (3.120,8 → 2.346,6), mean tăng từ 5,12 lên 6,81 ms và p99 tăng 62,90% (9,92 → 16,16 ms). Mọi cửa sổ race đều dưới 25 ms. Sau tải và trước restore, bộ đếm live rows là `95.000 + 2.995 − 656 = 97.339` (+2,46%), RAM snapshot tăng 431,0 → 853,1 MB (+97,94%) và đĩa 417 → 768 MB (+84,17%). Trong churn, lần chờ optimizer mất 0,27 s, RAM sau maintenance là 435,9 MB và recall giữ 0,9531. Ghi đồng thời, xử lý segment và bộ nhớ tạm có thể góp phần vào biến động. Các snapshot không xác định được nguyên nhân hay peak memory. `size_mb=1.147,0` trong leaderboard lấy từ lần build đã lưu trong `state.json`. [Churn JSON](../results/churn-qd-int8-20261208-112039.json) · [Race JSON](../results/race-2A202603717-qd-int8-20261208-112830.json) · [Build metadata](../results/state.json)
+
+**Sau restore.** Count API với `exact=true` trả đúng 95.000 point, collection `green`, optimizer `ok` và `state.json` không có cờ `dirty`. Collection Info hiển thị `points_count=95.000` và `indexed_vectors_count=97.083`. Hai trường này là bộ đếm gần đúng của storage nội bộ. Chênh 2.083 chưa xác định được nguyên nhân từ telemetry hiện có. Kiểm tra này xác nhận số lượng point và trạng thái collection. Tập ID, vector và payload chưa được đối chiếu từng phần tử. [`results/state.json`](../results/state.json) · [Qdrant: bộ đếm collection và Count API](https://qdrant.tech/documentation/manage-data/collections/#approximate-point-and-vector-counts)
 
 ## Phần E: memo kiến trúc cho hội đồng rủi ro (tối đa 1 trang)
 
